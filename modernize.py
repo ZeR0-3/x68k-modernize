@@ -612,9 +612,10 @@ def convert_function_definitions(text, report, interrupt_names):
         # マスク済みトークン (プリプロセッサ行・コメント) は戻り値型に
         # 含めない。最後のトークンの後ろからを型とみなす
         # (Ko-Window clip.c: #include 群が型に吸い込まれて改行が消えた)
-        for ph in re.compile(r" ?\x00\d+:\d+\x00 ?").finditer(
+        for ph in re.compile(r" ?\x00\d+:(\d+)\x00 ?").finditer(
                 region, pre_start, m.start()):
-            pre_start = ph.end()
+            # トークン後ろの記録改行は unmask が食うので型に含めない
+            pre_start = ph.end() + int(ph.group(1))
         pre_raw = region[pre_start:m.start()]
         if "=" in pre_raw or "," in pre_raw:
             continue            # 初期化子や宣言リストの { であって関数でない
@@ -675,7 +676,10 @@ def convert_function_definitions(text, report, interrupt_names):
         # 置換範囲内のマスク済みトークン (宣言間のコメント等) を失わない
         saved = re.findall(r" ?\x00\d+:\d+\x00 ?", text[head_start:s])
         orig_nl = text[head_start:s].count("\n")
-        new_header = "".join(tok.strip() + "\n" for tok in saved) + \
+        # unmask はトークン後ろの記録改行数を食うので、その分改行を付ける
+        new_header = "".join(
+            tok.strip() + "\n" * int(tok.split(":")[1].split("\x00")[0])
+            for tok in saved) + \
             f"\n{attr}{pre} {name}({new_params})\n" + \
             "\n" * max(0, orig_nl - 2 - len(saved))
         text = text[:head_start] + new_header + text[s:]
